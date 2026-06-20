@@ -1,0 +1,5 @@
+@'
+tesseract-ocr
+tesseract-ocr-chi-sim
+tesseract-ocr-eng
+'@ | Set-Content -Encoding ascii packages.txt

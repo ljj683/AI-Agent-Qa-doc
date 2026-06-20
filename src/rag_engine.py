@@ -3,6 +3,9 @@ from pathlib import Path
 import numpy as np
 import joblib
 from src.config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL, EMBEDDING_MODEL, TOP_K, STORAGE_DIR
+from src.document_structure import make_source_label
+from src.retrieval_utils import hybrid_scores
+from src.tongyi_embedding import TongyiEmbeddingClient, is_tongyi_backend
 
 
 class RAGEngine:
@@ -18,6 +21,14 @@ class RAGEngine:
             from sentence_transformers import SentenceTransformer
             self.embedding_model = SentenceTransformer(EMBEDDING_MODEL)
             self.embeddings = np.load(self.storage_dir / "embeddings.npy")
+        elif is_tongyi_backend(self.backend):
+            self.embedding_model = TongyiEmbeddingClient(
+                model=self.vector_meta.get("model_name"),
+                dimensions=self.vector_meta.get("requested_dimensions") or None,
+            )
+            self.embeddings = np.load(self.storage_dir / "embeddings.npy")
+            self.vectorizer = joblib.load(self.storage_dir / "tfidf_vectorizer.joblib")
+            self.tfidf_matrix = joblib.load(self.storage_dir / "tfidf_matrix.joblib")
         elif self.backend == "tfidf":
             self.vectorizer = joblib.load(self.storage_dir / "tfidf_vectorizer.joblib")
             self.tfidf_matrix = joblib.load(self.storage_dir / "tfidf_matrix.joblib")
@@ -43,21 +54,35 @@ class RAGEngine:
         if self.backend == "sentence_transformer":
             query_vec = self.embedding_model.encode([question], normalize_embeddings=True)[0]
             scores = np.dot(self.embeddings, query_vec)
+            keyword_scores = None
+            embedding_scores = scores
+        elif is_tongyi_backend(self.backend):
+            query_vec = self.embedding_model.embed_query(question)
+            embedding_scores = np.dot(self.embeddings, query_vec)
+            q = self.vectorizer.transform([question])
+            keyword_scores = (self.tfidf_matrix @ q.T).toarray().ravel()
+            scores = hybrid_scores(embedding_scores, keyword_scores)
         else:
             q = self.vectorizer.transform([question])
-            scores = (self.tfidf_matrix @ q.T).toarray().ravel()
+            keyword_scores = (self.tfidf_matrix @ q.T).toarray().ravel()
+            embedding_scores = None
+            scores = keyword_scores
 
         top_indices = scores.argsort()[::-1][:top_k]
         results = []
         for idx in top_indices:
-            item = dict(self.chunks[int(idx)])
-            item["score"] = float(scores[int(idx)])
+            idx = int(idx)
+            item = dict(self.chunks[idx])
+            item["score"] = float(scores[idx])
+            item["keyword_score"] = float(keyword_scores[idx]) if keyword_scores is not None else None
+            item["embedding_score"] = float(embedding_scores[idx]) if embedding_scores is not None else None
+            item["source_label"] = make_source_label(item, default_source="内置知识库")
             results.append(item)
         return results
 
     def generate_answer(self, question: str, contexts: list, history: list | None = None):
         context_text = "\n\n".join([
-            f"资料{i+1}｜来源：{c['source_file']}｜相似度：{c['score']:.4f}\n{c['text']}"
+            f"资料{i+1}｜{c.get('source_label') or make_source_label(c, '内置知识库')}｜综合相似度：{c['score']:.4f}\n{c['text']}"
             for i, c in enumerate(contexts)
         ])
 
@@ -77,7 +102,8 @@ class RAGEngine:
         3. 只有当检索片段与用户问题完全无关时，才回答“内置知识库中没有找到明确依据”；
         4. 不要编造检索片段之外的具体数据、年份、结论或来源；
         5. 回答要结构清晰，适合学生理解；
-        6. 回答结尾简要说明参考依据来自内置知识库检索结果。
+        6. 回答中涉及具体信息时，尽量标注来源资料编号，例如“依据资料1/资料3”；
+        7. 回答结尾简要说明参考依据来自内置知识库检索结果。
 
         历史对话：
         {history_text}
@@ -97,7 +123,10 @@ class RAGEngine:
             # 无 API Key 时的本地降级，保证课堂离线调试时系统仍能返回检索结果。
             return (
                 "当前未配置 DeepSeek API Key，以下为基于检索片段的本地降级回答：\n\n"
-                + "\n\n".join([f"【{i+1}】来源：{c['source_file']}\n{c['text'][:300]}" for i, c in enumerate(contexts)])
+                + "\n\n".join([
+                    f"【{i+1}】{c.get('source_label') or make_source_label(c, '内置知识库')}\n{c['text'][:300]}"
+                    for i, c in enumerate(contexts)
+                ])
             )
 
         response = self.client.chat.completions.create(

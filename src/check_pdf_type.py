@@ -1,6 +1,6 @@
 from pathlib import Path
 import fitz
-from src.config import RAW_DOCS_DIR, REPORTS_DIR
+from src.config import OCR_TEXT_MIN_CHARS_PER_PAGE, RAW_DOCS_DIR, REPORTS_DIR
 
 
 def check_pdf(pdf_path: Path) -> dict:
@@ -12,12 +12,19 @@ def check_pdf(pdf_path: Path) -> dict:
         page_chars.append(len(text))
         total_chars += len(text)
     doc.close()
+    scanned_pages = sum(1 for count in page_chars if count < OCR_TEXT_MIN_CHARS_PER_PAGE)
+    pdf_type = "文本型PDF，可直接解析"
+    if scanned_pages == len(page_chars):
+        pdf_type = "扫描/图片型PDF，建议启用 OCR"
+    elif scanned_pages > 0:
+        pdf_type = "混合型PDF，部分页面建议 OCR"
     return {
         "file": str(pdf_path),
         "pages": len(page_chars),
+        "scanned_pages": scanned_pages,
         "total_chars": total_chars,
         "avg_chars_per_page": round(total_chars / max(len(page_chars), 1), 2),
-        "type": "扫描/图片型PDF，建议使用MinerU或OCR" if total_chars < 1000 else "文本型PDF，可直接解析"
+        "type": pdf_type,
     }
 
 
@@ -30,6 +37,7 @@ def main():
         msg = (
             f"文件：{result['file']}\n"
             f"页数：{result['pages']}\n"
+            f"疑似扫描页数：{result['scanned_pages']}\n"
             f"直接提取字符数：{result['total_chars']}\n"
             f"平均每页字符数：{result['avg_chars_per_page']}\n"
             f"判断：{result['type']}\n"

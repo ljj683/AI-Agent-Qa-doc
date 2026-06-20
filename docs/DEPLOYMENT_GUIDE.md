@@ -37,9 +37,16 @@ src/streamlit_app.py
 DEEPSEEK_API_KEY = "你的真实DeepSeek Key"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-v4-flash"
-VECTOR_BACKEND = "tfidf"
+VECTOR_BACKEND = "tongyi_embedding"
 TOP_K = "5"
+DASHSCOPE_API_KEY = "你的通义DashScope Key"
+TONGYI_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+TONGYI_EMBEDDING_MODEL = "text-embedding-v4"
+TONGYI_EMBEDDING_BATCH_SIZE = "10"
+OCR_ENABLE = "false"
 ```
+
+说明：扫描版 PDF OCR 依赖系统级 Tesseract 程序。Streamlit Cloud 默认建议关闭 `OCR_ENABLE`；如需识别扫描 PDF，可先用 MinerU/OCR 转为 Markdown 或 TXT 后上传。
 
 7. 点击 Deploy
 

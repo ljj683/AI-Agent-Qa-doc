@@ -20,7 +20,7 @@ def index():
     return {
         "message": "AI-Agent-Qa API 已启动",
         "features": [
-            "上传文档问答", "PDF/Word文档解析", "文本分块", "TF-IDF向量化",
+            "上传文档问答", "PDF/Word文档解析", "扫描PDF OCR", "标题感知分块", "通义Embedding向量化",
             "余弦相似度检索", "RAG问答", "文本分类", "神经网络", "多文档问答"
         ]
     }

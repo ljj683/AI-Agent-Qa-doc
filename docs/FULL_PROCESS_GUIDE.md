@@ -2,7 +2,7 @@
 
 ## 一、项目定位
 
-本项目定位为高级课程项目 / 作品集级 AI Agent 项目。系统支持用户上传任意 PDF、Word、TXT、Markdown 文档，自动完成文档解析、文本分块、TF-IDF 向量化、余弦相似度检索，并结合 DeepSeek 生成回答。
+本项目定位为高级课程项目 / 作品集级 AI Agent 项目。系统支持用户上传任意 PDF、Word、TXT、Markdown 文档，自动完成文档解析、标题感知分块、通义 Embedding + TF-IDF 混合检索，并结合 DeepSeek 生成可追溯回答。
 
 内置的三份文档只是演示知识库，不代表系统只能回答这三份文档。
 
@@ -38,6 +38,8 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+如果要本地支持扫描版 PDF OCR，还需要额外安装 Tesseract OCR 主程序。Windows 安装后可在 `.env` 中配置 `TESSERACT_CMD`。
+
 ### 4. 配置 DeepSeek
 
 复制 `.env.example`，重命名为 `.env`。
@@ -48,8 +50,24 @@ pip install -r requirements.txt
 DEEPSEEK_API_KEY=你的真实DeepSeek Key
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_MODEL=deepseek-v4-flash
-VECTOR_BACKEND=tfidf
+VECTOR_BACKEND=tongyi_embedding
 TOP_K=5
+DASHSCOPE_API_KEY=你的通义DashScope Key
+TONGYI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+TONGYI_EMBEDDING_MODEL=text-embedding-v4
+TONGYI_EMBEDDING_BATCH_SIZE=10
+OCR_ENABLE=false
+OCR_BACKEND=tesseract
+OCR_LANGUAGE=chi_sim+eng
+OCR_DPI=220
+TESSERACT_CMD=
+```
+
+扫描版 PDF 本地 OCR 配置示例：
+
+```env
+OCR_ENABLE=true
+TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
 ```
 
 ### 5. 运行 Streamlit
@@ -181,8 +199,13 @@ src/streamlit_app.py
 DEEPSEEK_API_KEY = "你的真实DeepSeek Key"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-v4-flash"
-VECTOR_BACKEND = "tfidf"
+VECTOR_BACKEND = "tongyi_embedding"
 TOP_K = "5"
+DASHSCOPE_API_KEY = "你的通义DashScope Key"
+TONGYI_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+TONGYI_EMBEDDING_MODEL = "text-embedding-v4"
+TONGYI_EMBEDDING_BATCH_SIZE = "10"
+OCR_ENABLE = "false"
 ```
 
 6. Deploy

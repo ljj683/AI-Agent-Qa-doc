@@ -65,8 +65,18 @@ deepseek_v4_flash
 
 解决：
 
-1. 先用 MinerU / OCR 转 Markdown 或 TXT
-2. 再上传 `.md` 或 `.txt`
+1. 本地安装 Tesseract OCR；
+2. 安装 Python 依赖：`pip install pillow pytesseract`；
+3. 在 `.env` 中设置：
+
+```env
+OCR_ENABLE=true
+OCR_BACKEND=tesseract
+OCR_LANGUAGE=chi_sim+eng
+TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
+```
+
+如果部署环境不方便安装 Tesseract，也可以先用 MinerU / OCR 转 Markdown 或 TXT，再上传 `.md` 或 `.txt`。
 
 ## 6. Word 解析失败
 
@@ -109,6 +119,8 @@ deepseek_v4_flash
 ```text
 PyMuPDF
 python-docx
+pillow
+pytesseract
 openai
 streamlit
 scikit-learn

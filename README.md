@@ -6,9 +6,9 @@
 
 - 支持 PDF / DOCX / TXT / MD 多格式文档上传
 - 支持单文件或多文件同时上传
-- 自动完成文档解析、文本清洗和文本分块
-- 使用 TF-IDF 完成文本向量化
-- 使用余弦相似度完成 Top-K 检索
+- 自动完成文档解析、扫描版 PDF OCR、文本清洗和标题感知分块
+- 使用通义 Embedding + TF-IDF 混合检索，同时兼顾语义召回和关键词精确匹配
+- 使用综合相似度完成 Top-K 来源片段追溯
 - 调用 DeepSeek 生成自然语言回答
 - 展示答案来源片段、来源文件和相似度
 - 保留内置知识库问答，用于展示多文档跨文档问答
@@ -22,8 +22,10 @@
 - Python 3.10+
 - Streamlit：Web 应用界面
 - PyMuPDF：PDF 文本解析
+- Tesseract OCR + pytesseract：本地扫描版 PDF OCR
 - python-docx：Word 文档解析
-- scikit-learn：TF-IDF、余弦相似度、文本分类模型、GridSearchCV
+- 通义 DashScope Embedding：文本语义向量化
+- scikit-learn：TF-IDF 关键词检索、余弦相似度、文本分类模型、GridSearchCV
 - DeepSeek API：大模型回答生成
 - Dify：智能体工作流与知识库问答展示
 - GitHub + Streamlit Cloud：代码托管与公网部署
@@ -94,8 +96,23 @@ pip install -r requirements.txt
 DEEPSEEK_API_KEY=你的真实DeepSeek Key
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_MODEL=deepseek-v4-flash
-VECTOR_BACKEND=tfidf
+VECTOR_BACKEND=tongyi_embedding
 TOP_K=5
+DASHSCOPE_API_KEY=你的通义DashScope Key
+TONGYI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+TONGYI_EMBEDDING_MODEL=text-embedding-v4
+TONGYI_EMBEDDING_BATCH_SIZE=10
+OCR_ENABLE=false
+OCR_BACKEND=tesseract
+OCR_LANGUAGE=chi_sim+eng
+OCR_DPI=220
+TESSERACT_CMD=
+```
+
+如需本地识别扫描版 PDF，请先安装 Tesseract OCR，并将 `OCR_ENABLE` 改为 `true`。Windows 可按实际安装路径填写：
+
+```env
+TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
 ```
 
 ### 4.4 运行 Streamlit
@@ -135,8 +152,13 @@ python run_pipeline.py
 DEEPSEEK_API_KEY = "你的真实DeepSeek Key"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-v4-flash"
-VECTOR_BACKEND = "tfidf"
+VECTOR_BACKEND = "tongyi_embedding"
 TOP_K = "5"
+DASHSCOPE_API_KEY = "你的通义DashScope Key"
+TONGYI_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+TONGYI_EMBEDDING_MODEL = "text-embedding-v4"
+TONGYI_EMBEDDING_BATCH_SIZE = "10"
+OCR_ENABLE = "false"
 ```
 
 ## 7. 推荐演示顺序
@@ -156,6 +178,6 @@ TOP_K = "5"
 
 - `.env` 不要上传 GitHub。
 - `storage/` 目录不要删除，Streamlit Cloud 需要读取里面的向量库和模型文件。
-- 扫描版 PDF 可能无法直接解析文字，建议先用 MinerU/OCR 转 Markdown 或 TXT。
+- 扫描版 PDF 可在本地启用 Tesseract OCR；如部署环境没有 Tesseract，建议先用 MinerU/OCR 转 Markdown 或 TXT。
 - DeepSeek 模型建议默认使用 `deepseek-v4-flash`，课堂演示更稳定。
 - 如果 `deepseek-v4-flash` 不可用，可改为 `deepseek-chat`。

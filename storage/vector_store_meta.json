@@ -1,4 +1,9 @@
 {
-  "backend": "tfidf",
-  "model_name": "TfidfVectorizer-char-2-4"
+  "backend": "tongyi_embedding",
+  "model_name": "text-embedding-v4",
+  "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "dimensions": 1024,
+  "requested_dimensions": "",
+  "normalized": true,
+  "hybrid_keyword_backend": "tfidf"
 }

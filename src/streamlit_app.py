@@ -19,6 +19,18 @@ def load_secrets_to_env():
         "DEEPSEEK_MODEL",
         "VECTOR_BACKEND",
         "TOP_K",
+        "DASHSCOPE_API_KEY",
+        "TONGYI_API_KEY",
+        "TONGYI_BASE_URL",
+        "TONGYI_EMBEDDING_MODEL",
+        "TONGYI_EMBEDDING_DIMENSIONS",
+        "TONGYI_EMBEDDING_BATCH_SIZE",
+        "OCR_ENABLE",
+        "OCR_BACKEND",
+        "OCR_LANGUAGE",
+        "OCR_DPI",
+        "OCR_TEXT_MIN_CHARS_PER_PAGE",
+        "TESSERACT_CMD",
     ]
     try:
         for key in keys:
@@ -32,6 +44,8 @@ def load_secrets_to_env():
 load_secrets_to_env()
 
 from src.rag_engine import RAGEngine  # noqa: E402
+from src.document_structure import make_source_label  # noqa: E402
+from src.tongyi_embedding import is_tongyi_backend  # noqa: E402
 from src.upload_doc_engine import UploadedDocumentIndex, generate_answer_with_deepseek  # noqa: E402
 
 
@@ -535,15 +549,30 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
 @st.cache_resource
-def load_builtin_rag(api_key_flag: str, model_name: str):
+def load_builtin_rag(
+    api_key_flag: str,
+    model_name: str,
+    vector_backend: str,
+    embedding_key_flag: str,
+    embedding_model_name: str,
+):
     return RAGEngine()
 
 
 api_key_flag = "configured" if os.getenv("DEEPSEEK_API_KEY") else "missing"
 model_name = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash")
+vector_backend_name = os.getenv("VECTOR_BACKEND", "tfidf")
+embedding_key_flag = "configured" if (os.getenv("DASHSCOPE_API_KEY") or os.getenv("TONGYI_API_KEY")) else "missing"
+embedding_model_name = os.getenv("TONGYI_EMBEDDING_MODEL", "text-embedding-v4")
 
 try:
-    builtin_rag = load_builtin_rag(api_key_flag, model_name)
+    builtin_rag = load_builtin_rag(
+        api_key_flag,
+        model_name,
+        vector_backend_name,
+        embedding_key_flag,
+        embedding_model_name,
+    )
 except Exception as e:
     st.error("系统初始化失败，请检查 storage 文件、模型文件和 Streamlit Secrets / .env 配置。")
     st.exception(e)
@@ -564,6 +593,26 @@ vector_backend_label = os.getenv("VECTOR_BACKEND", "tfidf")
 api_key_ready = bool(os.getenv("DEEPSEEK_API_KEY"))
 api_key_label = "已配置" if api_key_ready else "未配置"
 api_key_class = "ok" if api_key_ready else "warn"
+tongyi_key_ready = bool(os.getenv("DASHSCOPE_API_KEY") or os.getenv("TONGYI_API_KEY"))
+tongyi_key_label = "已配置" if tongyi_key_ready else "未配置"
+tongyi_key_class = "ok" if tongyi_key_ready else "warn"
+ocr_enabled = os.getenv("OCR_ENABLE", "false").strip().lower() in {"1", "true", "yes", "on"}
+ocr_label = f"已开启 · {os.getenv('OCR_BACKEND', 'tesseract')}" if ocr_enabled else "未开启"
+ocr_class = "ok" if ocr_enabled else "warn"
+retrieval_label_map = {
+    "tfidf": "TF-IDF + Cosine",
+    "tongyi": "通义 Embedding + Cosine",
+    "tongyi_embedding": "通义 Embedding + Cosine",
+    "dashscope": "通义 Embedding + Cosine",
+    "qwen_embedding": "通义 Embedding + Cosine",
+    "aliyun_embedding": "通义 Embedding + Cosine",
+    "sentence_transformer": "SentenceTransformer + Cosine",
+}
+retrieval_label = retrieval_label_map.get(vector_backend_label.strip().lower(), f"{vector_backend_label} + Cosine")
+builtin_backend_label = getattr(builtin_rag, "backend", vector_backend_label)
+builtin_backend_matches_config = (
+    is_tongyi_backend(vector_backend_label) and is_tongyi_backend(builtin_backend_label)
+) or vector_backend_label.strip().lower() == str(builtin_backend_label).strip().lower()
 
 with st.sidebar:
     st.markdown(
@@ -587,7 +636,7 @@ with st.sidebar:
 <div class="capability-list">
     <div class="capability-item"><span class="capability-dot"></span>多格式文档上传问答</div>
     <div class="capability-item"><span class="capability-dot"></span>文档解析、清洗与分块</div>
-    <div class="capability-item"><span class="capability-dot"></span>TF-IDF 向量化检索</div>
+    <div class="capability-item"><span class="capability-dot"></span>Embedding / TF-IDF 检索</div>
     <div class="capability-item"><span class="capability-dot"></span>Top-K 来源片段追溯</div>
     <div class="capability-item"><span class="capability-dot"></span>DeepSeek 结构化生成</div>
     <div class="capability-item"><span class="capability-dot"></span>文本分类模型评估</div>
@@ -602,8 +651,10 @@ with st.sidebar:
 <div class="status-card">
     <div class="config-row"><span>模型</span><strong>{model_label}</strong></div>
     <div class="config-row"><span>Top-K</span><strong>{top_k_label}</strong></div>
-    <div class="config-row"><span>向量后端</span><strong>{vector_backend_label}</strong></div>
+    <div class="config-row"><span>向量后端</span><strong>{retrieval_label}</strong></div>
     <div class="config-row"><span>DeepSeek Key</span><strong><span class="status-pill {api_key_class}">{api_key_label}</span></strong></div>
+    <div class="config-row"><span>通义 Key</span><strong><span class="status-pill {tongyi_key_class}">{tongyi_key_label}</span></strong></div>
+    <div class="config-row"><span>扫描 PDF OCR</span><strong><span class="status-pill {ocr_class}">{ocr_label}</span></strong></div>
 </div>
 """,
         unsafe_allow_html=True,
@@ -624,13 +675,13 @@ st.markdown(
             <span class="hero-chip">DOCX</span>
             <span class="hero-chip">TXT</span>
             <span class="hero-chip">Markdown</span>
-            <span class="hero-chip">TF-IDF + Cosine</span>
+            <span class="hero-chip">{retrieval_label}</span>
         </div>
     </div>
     <div class="hero-panel">
         <div class="hero-stat"><strong>{model_label}</strong><span>当前生成模型</span></div>
         <div class="hero-stat"><strong>Top-K {top_k_label}</strong><span>默认召回片段数量</span></div>
-        <div class="hero-stat"><strong>{vector_backend_label.upper()}</strong><span>轻量可解释检索后端</span></div>
+        <div class="hero-stat"><strong>{retrieval_label}</strong><span>当前检索后端</span></div>
     </div>
 </div>
 """,
@@ -638,8 +689,8 @@ st.markdown(
 )
 
 feature_items = [
-    ("01", "文档上传解析", "支持 PDF、Word、TXT、Markdown，完成文本抽取、清洗与基础结构化。"),
-    ("02", "RAG 检索增强", "文本分块、TF-IDF 向量化、余弦相似度 Top-K 检索与片段追溯。"),
+    ("01", "文档上传解析", "支持 PDF、Word、TXT、Markdown，完成文本抽取、OCR、清洗与基础结构化。"),
+    ("02", "RAG 检索增强", "标题感知分块、Embedding + TF-IDF 混合召回、余弦相似度 Top-K 追溯。"),
     ("03", "问题分类模型", "集成朴素贝叶斯、逻辑回归、MLP 神经网络，用于问题主题识别。"),
     ("04", "DeepSeek 生成", "基于检索上下文生成结构化回答，并展示来源片段与相似度。"),
 ]
@@ -660,6 +711,12 @@ for col, (index, title, text) in zip(feature_cols, feature_items):
 
 st.write("")
 
+if not builtin_backend_matches_config:
+    st.warning(
+        "当前 .env 已切换向量后端，但内置知识库仍在使用旧向量库。"
+        "请运行 python -m src.build_vector_store 重建内置知识库；上传文档问答会按 .env 使用当前后端。"
+    )
+
 tab_upload, tab_builtin, tab_model, tab_about = st.tabs([
     "上传文档问答",
     "内置知识库",
@@ -675,7 +732,7 @@ with tab_upload:
     <h2>上传文档，即刻问答</h2>
     <p>上传文档后，系统会临时构建检索索引，并基于上传内容回答问题。适合论文、报告、产品文档、项目资料等多文档问答场景。</p>
 </div>
-<div class="notice"><strong>解析建议：</strong>文本型 PDF 和 Word 可直接解析；扫描版 PDF 建议先使用 MinerU/OCR 转为 Markdown 或 TXT 后再上传。</div>
+<div class="notice"><strong>解析建议：</strong>文本型 PDF 和 Word 可直接解析；扫描版 PDF 可启用本地 Tesseract OCR，或先使用 MinerU/OCR 转为 Markdown 或 TXT 后再上传。</div>
 """,
         unsafe_allow_html=True,
     )
@@ -690,7 +747,7 @@ with tab_upload:
     if uploaded_files:
         signature = tuple((f.name, f.size) for f in uploaded_files)
         if signature != st.session_state.upload_signature:
-            with st.spinner("正在解析上传文档并构建临时 TF-IDF 检索索引..."):
+            with st.spinner(f"正在解析上传文档并构建临时 {retrieval_label} 检索索引..."):
                 try:
                     index = UploadedDocumentIndex.from_uploaded_files(uploaded_files)
                     st.session_state.upload_index = index
@@ -711,6 +768,12 @@ with tab_upload:
             "file_size_mb": "文件大小(MB)",
             "text_length": "解析文本长度",
             "chunk_count": "文本分块数量",
+            "page_count": "页数",
+            "table_count": "表格数",
+            "scanned_page_count": "疑似扫描页",
+            "ocr_page_count": "OCR页数",
+            "ocr_error_count": "OCR失败页",
+            "parser_mode": "解析方式",
         })
         st.markdown("### 文档解析状态")
         st.dataframe(summary_df, use_container_width=True)
@@ -721,7 +784,23 @@ with tab_upload:
         c1.metric("上传文件数", len(summaries))
         c2.metric("解析字符数", total_chars)
         c3.metric("文本块数量", total_chunks)
-        c4.metric("检索方式", "TF-IDF + Cosine")
+        c4.metric("检索方式", retrieval_label)
+
+        total_pages = sum(getattr(s, "page_count", 0) for s in summaries)
+        total_tables = sum(getattr(s, "table_count", 0) for s in summaries)
+        total_scanned_pages = sum(getattr(s, "scanned_page_count", 0) for s in summaries)
+        total_ocr_pages = sum(getattr(s, "ocr_page_count", 0) for s in summaries)
+        p1, p2, p3, p4 = st.columns(4)
+        p1.metric("解析页数", total_pages)
+        p2.metric("结构化表格", total_tables)
+        p3.metric("扫描页 OCR", f"{total_ocr_pages}/{total_scanned_pages}")
+        p4.metric("分块策略", "标题感知")
+
+        if total_scanned_pages > total_ocr_pages:
+            st.warning(
+                "检测到疑似扫描页未完成 OCR。若需要识别扫描页，请安装 Tesseract OCR，"
+                "并在 .env 中设置 OCR_ENABLE=true、OCR_LANGUAGE=chi_sim+eng。"
+            )
 
         with st.form("upload_question_form", clear_on_submit=False):
             question = st.text_input(
@@ -767,10 +846,12 @@ with tab_upload:
                 with col2:
                     st.metric("平均相关性", f"{avg_score:.4f}")
 
-                st.caption("说明：TF-IDF 余弦相似度主要用于比较同一次检索中不同片段的相对相关性，分数通常不会接近 1。")
+                st.caption("说明：相似度分数主要用于比较同一次检索中不同片段的相对相关性，不同向量后端的分数范围和分布会有所差异。")
 
                 result_text = "问题：" + question + "\n\n回答：\n" + answer + "\n\n检索片段：\n" + "\n\n".join(
-                    f"片段{i + 1}｜来源：{ctx.get('source_file')}｜相似度：{ctx.get('score', 0):.4f}\n{ctx.get('text', '')}"
+                    f"片段{i + 1}｜{ctx.get('source_label') or make_source_label(ctx)}｜综合相似度：{ctx.get('score', 0):.4f}"
+                    f"｜语义分：{ctx.get('embedding_score') if ctx.get('embedding_score') is not None else 'N/A'}"
+                    f"｜关键词分：{ctx.get('keyword_score', 0):.4f}\n{ctx.get('text', '')}"
                     for i, ctx in enumerate(contexts)
                 )
                 st.download_button(
@@ -782,7 +863,15 @@ with tab_upload:
 
                 st.subheader("上传文档检索片段")
                 for i, ctx in enumerate(contexts, start=1):
-                    with st.expander(f"片段 {i} | 来源：{ctx.get('source_file')} | 相似度：{ctx.get('score', 0):.4f}"):
+                    source_label = ctx.get("source_label") or make_source_label(ctx)
+                    keyword_score = ctx.get("keyword_score")
+                    embedding_score = ctx.get("embedding_score")
+                    score_parts = [f"综合：{ctx.get('score', 0):.4f}"]
+                    if embedding_score is not None:
+                        score_parts.append(f"语义：{embedding_score:.4f}")
+                    if keyword_score is not None:
+                        score_parts.append(f"关键词：{keyword_score:.4f}")
+                    with st.expander(f"片段 {i} | {source_label} | {' / '.join(score_parts)}"):
                         st.write(ctx.get("text", ""))
 
         if st.session_state.upload_history:
@@ -847,7 +936,15 @@ with tab_builtin:
 
                 st.subheader("检索到的相关文档片段")
                 for i, ctx in enumerate(contexts, start=1):
-                    with st.expander(f"片段 {i} | 来源：{ctx.get('source_file', '未知来源')} | 相似度：{ctx.get('score', 0):.4f}"):
+                    source_label = ctx.get("source_label") or make_source_label(ctx, "内置知识库")
+                    keyword_score = ctx.get("keyword_score")
+                    embedding_score = ctx.get("embedding_score")
+                    score_parts = [f"综合：{ctx.get('score', 0):.4f}"]
+                    if embedding_score is not None:
+                        score_parts.append(f"语义：{embedding_score:.4f}")
+                    if keyword_score is not None:
+                        score_parts.append(f"关键词：{keyword_score:.4f}")
+                    with st.expander(f"片段 {i} | {source_label} | {' / '.join(score_parts)}"):
                         st.write(ctx.get("text", ""))
             except Exception as exc:
                 st.error("内置知识库问答出错，请检查 DeepSeek Key、模型名或 storage 文件。")
@@ -930,14 +1027,14 @@ with tab_about:
 
 <div class="info-panel">
 <h4>核心技术路线</h4>
-用户上传文档 → PDF / Word / TXT / Markdown 解析 → 文本清洗 → 文本分块 → TF-IDF 向量化 → 余弦相似度 Top-K 检索 → DeepSeek 生成回答 → 展示答案、来源片段和相似度。
+用户上传文档 → PDF / Word / TXT / Markdown 解析 → 页码/章节/表格结构化 → 标题感知分块 → 通义 Embedding + TF-IDF 混合检索 → DeepSeek 生成回答 → 展示答案、来源片段和相似度。
 </div>
 
 <div class="info-panel">
 <h4>项目亮点</h4>
 <ul>
 <li>支持任意 PDF / Word / TXT / Markdown 上传问答，不局限于固定三份文档；</li>
-<li>使用 TF-IDF 与余弦相似度实现轻量、可解释的 RAG 检索；</li>
+<li>使用通义 Embedding 与 TF-IDF 混合检索，同时兼顾语义相关性和关键词精确匹配；</li>
 <li>回答结果展示来源片段和相似度，增强可追溯性；</li>
 <li>集成 DeepSeek V4 系列模型生成结构化答案；</li>
 <li>训练朴素贝叶斯、逻辑回归、MLP 神经网络文本分类模型；</li>
